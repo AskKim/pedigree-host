@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-alpha.2 (2026-12-29)
+
+- Added clean subpath exports (`./domain/*`, `./components/*`, `./utils/*`).
+- Rewrote all `@engine/*` imports in `src/host/` to `@askkim/offline-pwa-engine/engine/*` (8 file(s)).
+
 ## 0.1.0-alpha.1 (2026-12-29)
 
 - Initial Alpha V1 release extracting the 9 shared host contracts (61 transitive source files) from `AskKim/A3-5`.

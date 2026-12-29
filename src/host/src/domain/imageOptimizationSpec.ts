@@ -17,7 +17,7 @@
 
 import {
   clampCanvasDimensionsToAreaCeiling as clampCanvasDimensionsInEngine,
-} from '@engine/primitives/canvasAreaClamp';
+} from '@askkim/offline-pwa-engine/engine/primitives/canvasAreaClamp';
 
 export type ImageOptimizationPresetId = 'compact' | 'balanced' | 'high_detail';
 

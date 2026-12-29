@@ -8,7 +8,7 @@
  * Moved verbatim out of `src/domain/models/helpers.ts` (R10(a)); the barrel re-exports them.
  */
 
-import { ouncesFromGrams } from '@engine/primitives/weightUnits';
+import { ouncesFromGrams } from '@askkim/offline-pwa-engine/engine/primitives/weightUnits';
 import { normalizeWeightUnit, type WeightUnit } from '../primitives';
 import type { CareLog } from '../herdRecords';
 import type { SpeciesProfile, WorkspaceSettings } from '../settingsAndSpecies';

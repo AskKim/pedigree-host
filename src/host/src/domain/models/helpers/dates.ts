@@ -8,7 +8,7 @@
  * Moved verbatim out of `src/domain/models/helpers.ts` (R10(a)); the barrel re-exports them.
  */
 
-import { localDateIsoFromDate } from '@engine/primitives/localDate';
+import { localDateIsoFromDate } from '@askkim/offline-pwa-engine/engine/primitives/localDate';
 import { YMD_DATE } from '../primitives';
 import type { WorkspaceSnapshot } from '../ledgerAndModules';
 import { nowEpochMs } from './clockAndIds';

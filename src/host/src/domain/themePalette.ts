@@ -19,7 +19,7 @@ import {
   pickReadableContrastInk,
   resolveSemanticThemeCssVariables,
   type SemanticCssVariableTokenNames,
-} from '@engine/primitives/themeColor';
+} from '@askkim/offline-pwa-engine/engine/primitives/themeColor';
 
 export interface CustomThemeColors {
   lightPrimary?: string;

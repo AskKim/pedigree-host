@@ -8,7 +8,7 @@
  * Moved verbatim out of `src/domain/models/helpers.ts` (R10(a)); the barrel re-exports them. The storage-full handler state lives beside its readers and writers.
  */
 
-import { isQuotaExceededError } from '@engine/storage/browserProbes';
+import { isQuotaExceededError } from '@askkim/offline-pwa-engine/engine/storage/browserProbes';
 
 /**
  * Form drafts: a half-typed form kept on this device so a call, dead battery or refresh does

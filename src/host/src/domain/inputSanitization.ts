@@ -59,12 +59,12 @@ import {
   safeUnzipArchive as engineSafeUnzipArchive,
   sanitizeSingleLineText,
   type SafeUnzipOptions,
-} from '@engine/primitives/sanitization';
+} from '@askkim/offline-pwa-engine/engine/primitives/sanitization';
 import {
   isValidGenericSyncOperation,
   type GenericSyncSchema,
-} from '@engine/primitives/genericSync';
-import { sanitizeHexColorRecord } from '@engine/primitives/themeColor';
+} from '@askkim/offline-pwa-engine/engine/primitives/genericSync';
+import { sanitizeHexColorRecord } from '@askkim/offline-pwa-engine/engine/primitives/themeColor';
 
 export {
   MAX_PHOTO_UPLOAD_BYTES,
@@ -94,7 +94,7 @@ export {
   isSafeRecordKey,
   sanitizePlainDictionary,
   slugifySegment,
-} from '@engine/primitives/sanitization';
+} from '@askkim/offline-pwa-engine/engine/primitives/sanitization';
 
 /** Safe display and storage name: strips control characters and path separators, capped at 180. */
 export function sanitizeFileName(value: unknown): string {

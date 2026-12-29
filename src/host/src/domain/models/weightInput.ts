@@ -22,7 +22,7 @@ import {
   gramsFromPounds,
   gramsFromPoundsOunces,
   poundsFromGrams,
-} from '@engine/primitives/weightUnits';
+} from '@askkim/offline-pwa-engine/engine/primitives/weightUnits';
 import type { WeightUnit } from './primitives';
 import { formatWeight } from './helpers';
 

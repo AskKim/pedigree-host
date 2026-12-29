@@ -8,7 +8,7 @@
  * Moved verbatim out of `src/domain/models/helpers.ts` (R10(a)); the barrel re-exports them. The module clock-skew state lives beside its readers and writers.
  */
 
-import { randomHexToken } from '@engine/primitives/randomToken';
+import { randomHexToken } from '@askkim/offline-pwa-engine/engine/primitives/randomToken';
 
 /**
  * Generates an RFC-4122 v4 UUID using pure JS fallback if `crypto.randomUUID` is unavailable.
