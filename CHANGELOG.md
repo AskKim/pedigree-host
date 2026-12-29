@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-alpha.4 (2026-12-29)
+
+- Bundle `src/domain/printPageBox.ts` and `src/domain/speciesMemo.ts` for Stage 2 plugin cutovers.
+
 ## 0.1.0-alpha.3 (2026-12-29)
 
 - Include missing `src/domain/customSpeciesFields.ts` referenced by `models/herdRecords.ts` and `models/settingsAndSpecies.ts`.

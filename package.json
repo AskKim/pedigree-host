@@ -1,6 +1,6 @@
 {
   "name": "@askkim/pedigree-host",
-  "version": "0.1.0-alpha.3",
+  "version": "0.1.0-alpha.4",
   "private": false,
   "description": "Shared host domain models, sanitization, alerts, genetics helpers, DialogShell, and web file actions for @askkim/* pedigree plugins.",
   "license": "AGPL-3.0-or-later",
