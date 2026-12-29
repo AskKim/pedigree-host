@@ -1,0 +1,689 @@
+/**
+ * @license
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * PART 1 — FOR HUMANS: Downloading, sharing and copying files in a browser, keeping the phone and desktop equivalents in mind.
+ * PART 2 — FOR AI / DEVELOPERS:
+ *
+ * Web Browser File Download, Share & Copy Wrappers.
+ *
+ * CROSS-PLATFORM MIGRATION NOTE:
+ * Isolated from `src/domain/` so React Native / Expo replaces this file and the browser-only
+ * `webPdfActions.ts` with `expo-file-system` + `expo-sharing` + a native PDF path. Other files in
+ * `src/utils/` that touch browser APIs need their own native check.
+ */
+
+import { readBlobAsArrayBuffer } from './es2018Shims';
+import { getWebFileBridge, getWebFileRuntime } from './webFileActionsConfig';
+
+export {
+  configureWebFileBridge,
+  configureWebFileRuntime,
+  resetWebFileConfiguration,
+  type NativeExportBridge,
+  type WebFileOpfsTempHooks,
+  type WebFileRuntimeHooks,
+} from './webFileActionsConfig';
+
+function defaultIsIosBrowser(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  if (/iPhone|iPad|iPod/i.test(ua)) return true;
+  // iPadOS desktop-mode reports a Macintosh user agent; multi-touch separates it from a Mac.
+  return /Macintosh/i.test(ua) && (navigator.maxTouchPoints || 0) > 1;
+}
+
+function defaultIsStandalonePwa(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.matchMedia?.('(display-mode: standalone)')?.matches === true;
+  } catch {
+    // Capability probe: matchMedia unavailable.
+    return false;
+  }
+}
+
+function acquireLease(): () => void {
+  return getWebFileRuntime().acquireForegroundTransferLease?.() ?? (() => {});
+}
+
+function emitDiagnostic(entry: {
+  level: 'info' | 'warn' | 'error';
+  category: 'runtime' | 'storage' | 'memory';
+  message: string;
+  error?: unknown;
+}): void {
+  getWebFileRuntime().onDiagnosticEvent?.(entry);
+}
+
+function reportNativeExportFailure(filename: string, providerError?: string): never {
+  emitDiagnostic({
+    level: 'error',
+    category: 'storage',
+    message: `Native export failed for "${filename}"${providerError ? `: ${providerError}` : ''}.`,
+    error: providerError,
+  });
+  throw new Error('Export did not finish. Try saving again.');
+}
+
+/** What happened when a file was handed to the share sheet. */
+export type FileShareOutcome = 'shared' | 'downloaded' | 'cancelled';
+
+/** Why a share request fell back to a normal download. */
+type ShareDownloadFallbackReason = 'too_large' | 'unavailable' | 'failed';
+
+/**
+ * Chromium's Web Share limit: one request shares at most 50 MiB of files in total. Safari can
+ * share larger files, so this limit explains a failed share; it does not block trying a share.
+ */
+export const SHARE_SHEET_MAX_FILE_BYTES = 50 * 1024 * 1024;
+
+/** True when running as an installed iOS web app. */
+export function isInstalledIosPwa(): boolean {
+  const isIos = getWebFileRuntime().isIosBrowser ?? defaultIsIosBrowser;
+  const isStandalone = getWebFileRuntime().isStandalonePwa ?? defaultIsStandalonePwa;
+  if (!isIos()) return false;
+  if (isStandalone()) return true;
+  if (typeof navigator !== 'undefined') {
+    return (navigator as unknown as { standalone?: boolean }).standalone === true;
+  }
+  return false;
+}
+
+/** True when the user canceled the share sheet. */
+export function isFileShareAbortError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  return (err as { name?: unknown }).name === 'AbortError';
+}
+
+/** Payload size above which exports stage through OPFS. */
+export const OPFS_SCRATCHPAD_THRESHOLD_BYTES = 512 * 1024;
+const BLOB_DOWNLOAD_CLEANUP_DELAY_MS = 35000; // 35 seconds to accommodate iOS download handling
+
+function estimatePayloadByteLength(payload: string | Uint8Array): number {
+  if (typeof payload !== 'string') {
+    return payload.byteLength;
+  }
+  return payload.length * 2;
+}
+
+/** iOS needs a direct download to keep the user gesture alive. */
+export function shouldBypassOpfsForIosGesture(payload: string | Uint8Array): boolean {
+  return isInstalledIosPwa() && estimatePayloadByteLength(payload) < OPFS_SCRATCHPAD_THRESHOLD_BYTES;
+}
+
+async function blobToUint8Array(blob: Blob): Promise<Uint8Array> {
+  const buffer = await readBlobAsArrayBuffer(blob);
+  return new Uint8Array(buffer);
+}
+
+async function payloadToUint8Array(
+  payload: string | Uint8Array,
+  mimeType: string
+): Promise<Uint8Array> {
+  if (typeof payload !== 'string') {
+    return payload;
+  }
+  if (typeof TextEncoder !== 'undefined') {
+    return new TextEncoder().encode(payload);
+  }
+  return blobToUint8Array(toDirectBlob(payload, mimeType));
+}
+
+function toBlobCompatibleUint8Array(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
+  if (
+    typeof ArrayBuffer !== 'undefined' &&
+    bytes.buffer instanceof ArrayBuffer &&
+    bytes.byteOffset === 0 &&
+    bytes.byteLength === bytes.buffer.byteLength
+  ) {
+    return bytes as Uint8Array<ArrayBuffer>;
+  }
+  const copy = new Uint8Array(new ArrayBuffer(bytes.byteLength));
+  copy.set(bytes);
+  return copy;
+}
+
+function withUtf8Charset(mimeType: string): string {
+  return mimeType.toLowerCase().includes('charset')
+    ? mimeType
+    : `${mimeType};charset=utf-8`;
+}
+
+function toDirectBlob(payload: string | Uint8Array, mimeType: string): Blob {
+  if (typeof payload === 'string') {
+    return new Blob([payload], { type: withUtf8Charset(mimeType) });
+  }
+  return new Blob([toBlobCompatibleUint8Array(payload)], { type: mimeType });
+}
+
+function extractSafeExtension(filename: string): string {
+  const parts = (filename || '').split('.');
+  const raw = parts.length > 1 ? parts[parts.length - 1] : '';
+  return raw.toLowerCase().replace(/[^a-z0-9]/g, '') || 'tmp';
+}
+
+async function stagePayloadInOpfsTmp(
+  prefix: string,
+  filename: string,
+  payload: string | Uint8Array
+): Promise<{ fileName: string; blob: Blob } | null> {
+  const opfs = getWebFileRuntime().opfsTemp;
+  if (!opfs || !opfs.isSupported()) return null;
+  let stagedFileName: string | null = null;
+  try {
+    const ext = extractSafeExtension(filename);
+    const staged = await opfs.write(prefix, payload, ext, {
+      keepActiveAfterWrite: true,
+    });
+    if (!staged) return null;
+    stagedFileName = staged.fileName;
+    const opfsFile = await opfs.readAsBlob(staged.fileName);
+    if (!opfsFile) {
+      opfs.unmarkActive(staged.fileName);
+      await opfs.remove(staged.fileName);
+      return null;
+    }
+    return { fileName: staged.fileName, blob: opfsFile };
+  } catch {
+    // Best-effort cleanup: unmark staged OPFS file before returning null.
+    if (stagedFileName) {
+      opfs.unmarkActive(stagedFileName);
+      await opfs.remove(stagedFileName);
+    }
+    return null;
+  }
+}
+
+type WebShareFileAttempt =
+  | { status: 'shared' }
+  | { status: 'cancelled' }
+  | { status: 'unavailable' }
+  | { status: 'error'; error: unknown };
+
+async function tryShareFileViaWebShare(
+  filename: string,
+  blob: Blob,
+  fallbackMimeType?: string
+): Promise<WebShareFileAttempt> {
+  const releaseLease = acquireLease();
+  try {
+    const hasShareApi =
+      typeof navigator !== 'undefined' &&
+      typeof navigator.share === 'function' &&
+      typeof navigator.canShare === 'function' &&
+      typeof File !== 'undefined';
+
+    if (!hasShareApi) {
+      return { status: 'unavailable' };
+    }
+
+    const resolvedMime = blob.type || fallbackMimeType || 'application/octet-stream';
+    const file =
+      blob instanceof File && blob.name === filename
+        ? blob
+        : new File([blob], filename, { type: resolvedMime });
+
+    // Always try the share sheet once the Share API exists. Android Chrome answers false to
+    // navigator.canShare({ files }) for some file types (including .htm) yet opens its share
+    // sheet when navigator.share() runs (SHARE-ANDROID-1).
+    try {
+      // Pass only `{ files: [file] }` — iOS Share Sheet rejects or duplicates payloads with extra title/text/url fields
+      await navigator.share({ files: [file] });
+      return { status: 'shared' };
+    } catch (err) {
+      // Canceled share returns status; other errors fall through to download.
+      if (isFileShareAbortError(err)) {
+        return { status: 'cancelled' };
+      }
+      return { status: 'error', error: err };
+    }
+  } finally {
+    releaseLease();
+  }
+}
+
+async function dispatchBlobDownloadAndCleanup(
+  filename: string,
+  blob: Blob,
+  stagedFileName: string | null,
+  fallbackMimeType?: string
+): Promise<void> {
+  const releaseLease = acquireLease();
+  const opfs = getWebFileRuntime().opfsTemp;
+  try {
+    if (getWebFileBridge().isNativeWrapper()) {
+      try {
+        const bytes = await blobToUint8Array(blob);
+        const mimeType = blob.type || fallbackMimeType || 'application/octet-stream';
+        const res = await getWebFileBridge().exportOrShareBinary({
+          filename,
+          mimeType,
+          mode: 'save',
+          bytes,
+        });
+        if (!res.ok) {
+          reportNativeExportFailure(filename, res.error);
+        }
+        return;
+      } finally {
+        if (stagedFileName && opfs) {
+          opfs.unmarkActive(stagedFileName);
+          await opfs.remove(stagedFileName);
+        }
+      }
+    }
+
+    if (isInstalledIosPwa()) {
+      try {
+        const shareResult = await tryShareFileViaWebShare(filename, blob, fallbackMimeType);
+        if (shareResult.status === 'shared' || shareResult.status === 'cancelled') {
+          return;
+        }
+        if (shareResult.status === 'error') {
+          const msg =
+            shareResult.error instanceof Error && shareResult.error.message
+              ? shareResult.error.message
+              : 'Share sheet failed.';
+          emitDiagnostic({
+            level: 'error',
+            category: 'storage',
+            message: `iOS standalone PWA file export failed for "${filename}": ${msg}`,
+            error: shareResult.error,
+          });
+          throw new Error(
+            `Could not export "${filename}" from the iOS Home Screen app. Open this page in Safari, or free device storage and try again.`
+          );
+        }
+        throw new Error(
+          `Could not save "${filename}" because iOS Home Screen file sharing is unavailable here. Open this page in Safari to download or share files.`
+        );
+      } finally {
+        if (stagedFileName && opfs) {
+          opfs.unmarkActive(stagedFileName);
+          await opfs.remove(stagedFileName);
+        }
+      }
+    }
+
+    let url: string | null = null;
+    let downloadDispatched = false;
+
+    try {
+      url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = filename;
+      document.body.appendChild(anchor);
+      try {
+        anchor.click();
+        downloadDispatched = true;
+      } finally {
+        if (anchor.parentNode) {
+          anchor.parentNode.removeChild(anchor);
+        }
+      }
+
+      const activeUrl = url;
+      const activeTempFile = stagedFileName;
+      setTimeout(() => {
+        try {
+          URL.revokeObjectURL(activeUrl);
+        } finally {
+          if (activeTempFile && opfs) {
+            opfs.unmarkActive(activeTempFile);
+            void opfs.remove(activeTempFile);
+          }
+        }
+      }, BLOB_DOWNLOAD_CLEANUP_DELAY_MS);
+    } finally {
+      if (!downloadDispatched) {
+        if (url) {
+          URL.revokeObjectURL(url);
+        }
+        if (stagedFileName && opfs) {
+          opfs.unmarkActive(stagedFileName);
+          await opfs.remove(stagedFileName);
+        }
+      }
+    }
+  } finally {
+    releaseLease();
+  }
+}
+
+/**
+ * Triggers a browser download directly from an existing `Blob` or OPFS `File` handle
+ * without copying the payload through JS strings, byte buffers, or `/tmp`.
+ */
+export async function downloadBlobDirect(filename: string, blob: Blob): Promise<void> {
+  await dispatchBlobDownloadAndCleanup(filename, blob, null);
+}
+
+/**
+ * Triggers a browser download from an already-staged OPFS `/tmp` file (or fallback `bytes`
+ * if OPFS was unavailable) and cleans up the `/tmp` file right after dispatch.
+ */
+export async function downloadTempOpfsExport(
+  filename: string,
+  staged: { opfsTempFileName: string | null; blob?: Blob | null; bytes?: Uint8Array },
+  mimeType: string = 'application/octet-stream'
+): Promise<void> {
+  const opfs = getWebFileRuntime().opfsTemp;
+  if (staged.opfsTempFileName && opfs) {
+    opfs.markActive(staged.opfsTempFileName);
+    let blob = staged.blob ?? null;
+    if (!blob) {
+      blob = await opfs.readAsBlob(staged.opfsTempFileName);
+    }
+    if (blob) {
+      await dispatchBlobDownloadAndCleanup(filename, blob, staged.opfsTempFileName, mimeType);
+      return;
+    }
+    opfs.unmarkActive(staged.opfsTempFileName);
+    await opfs.remove(staged.opfsTempFileName);
+  }
+
+  if (staged.bytes) {
+    await downloadBinaryFile(filename, staged.bytes, mimeType);
+    return;
+  }
+
+  throw new Error(`Could not read staged export file "${filename}" for download.`);
+}
+
+async function triggerBlobDownloadWithOpfsScratchpad(
+  filename: string,
+  payload: string | Uint8Array,
+  mimeType: string
+): Promise<void> {
+  if (getWebFileBridge().isNativeWrapper()) {
+    const bytes = await payloadToUint8Array(payload, mimeType);
+    const res = await getWebFileBridge().exportOrShareBinary({
+      filename,
+      mimeType: mimeType || 'application/octet-stream',
+      mode: 'save',
+      bytes,
+    });
+    if (!res.ok) {
+      reportNativeExportFailure(filename, res.error);
+    }
+    return;
+  }
+
+  const staged = shouldBypassOpfsForIosGesture(payload)
+    ? null
+    : await stagePayloadInOpfsTmp('export', filename, payload);
+  const blob = staged ? staged.blob : toDirectBlob(payload, mimeType);
+  await dispatchBlobDownloadAndCleanup(filename, blob, staged ? staged.fileName : null, mimeType);
+}
+
+/**
+ * Streams text/binary chunks incrementally into OPFS `/tmp` when OPFS is available
+ * (never materializing a monolithic string or `Blob` in JS heap beforehand) and triggers download.
+ */
+export async function downloadTextChunks(
+  filename: string,
+  chunks: Iterable<string | Uint8Array> | AsyncIterable<string | Uint8Array>,
+  mimeType: string
+): Promise<void> {
+  const opfs = getWebFileRuntime().opfsTemp;
+  if (opfs && opfs.isSupported()) {
+    const ext = extractSafeExtension(filename);
+    try {
+      const staged = await opfs.writeStreamed(
+        'export',
+        ext,
+        async (writeChunk) => {
+          for await (const chunk of chunks) {
+            await writeChunk(chunk);
+          }
+        },
+        { keepActiveAfterWrite: true }
+      );
+      if (staged) {
+        await dispatchBlobDownloadAndCleanup(filename, staged.blob, staged.fileName, mimeType);
+        return;
+      }
+    } catch {
+      // Fall through to in-memory Blob fallback below if OPFS streaming fails
+    }
+  }
+
+  const parts: BlobPart[] = [];
+  for await (const chunk of chunks) {
+    if (typeof chunk === 'string') {
+      if (chunk.length > 0) parts.push(chunk);
+    } else if (chunk.byteLength > 0) {
+      parts.push(toBlobCompatibleUint8Array(chunk));
+    }
+  }
+  await downloadBlobDirect(filename, new Blob(parts, { type: withUtf8Charset(mimeType) }));
+}
+
+/** Downloads a string as a file with the given MIME type. */
+export async function downloadTextFile(
+  filename: string,
+  content: string,
+  mimeType: string
+): Promise<void> {
+  await triggerBlobDownloadWithOpfsScratchpad(filename, content, mimeType);
+}
+
+function classifyShareDownloadFallback(
+  shareBlob: Blob,
+  result: WebShareFileAttempt
+): ShareDownloadFallbackReason {
+  if (result.status === 'unavailable') {
+    return 'unavailable';
+  }
+  if (shareBlob.size > SHARE_SHEET_MAX_FILE_BYTES && result.status === 'error') {
+    const err = result.error;
+    const name =
+      err && typeof err === 'object' ? (err as { name?: unknown }).name : undefined;
+    const message = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
+    if (name === 'NotAllowedError' || /too large|file size|size limit/i.test(message)) {
+      return 'too_large';
+    }
+  }
+  return 'failed';
+}
+
+async function sharePayloadOrDownload(params: {
+  filename: string;
+  payload: string | Uint8Array;
+  mimeType: string;
+  title: string;
+  text?: string;
+  onFallbackDownload?: (reason: ShareDownloadFallbackReason) => void;
+}): Promise<FileShareOutcome> {
+  const { filename, payload, mimeType } = params;
+  if (getWebFileBridge().isNativeWrapper()) {
+    const bytes = await payloadToUint8Array(payload, mimeType);
+    const resolvedMime = mimeType || 'application/octet-stream';
+    const res = await getWebFileBridge().exportOrShareBinary({
+      filename,
+      mimeType: resolvedMime,
+      mode: 'share',
+      bytes,
+    });
+    if (res.ok) {
+      return 'shared';
+    }
+    const saveRes = await getWebFileBridge().exportOrShareBinary({
+      filename,
+      mimeType: resolvedMime,
+      mode: 'save',
+      bytes,
+    });
+    if (!saveRes.ok) {
+      reportNativeExportFailure(filename, saveRes.error);
+    }
+    params.onFallbackDownload?.('failed');
+    return 'downloaded';
+  }
+
+  const iosPwa = isInstalledIosPwa();
+  const hasShareApi =
+    typeof navigator !== 'undefined' &&
+    typeof navigator.share === 'function' &&
+    typeof navigator.canShare === 'function';
+
+  if (!hasShareApi) {
+    if (iosPwa) {
+      throw new Error(
+        `Native file sharing is unavailable in this iOS Home Screen context for "${filename}". Open this page in Safari to save or share files.`
+      );
+    }
+    await triggerBlobDownloadWithOpfsScratchpad(filename, payload, mimeType);
+    params.onFallbackDownload?.('unavailable');
+    return 'downloaded';
+  }
+
+  // Build the shared File from the same text/bytes the save path writes, not from a staged OPFS
+  // temp file. On Windows navigator.share() resolves when the share popup opens, before the chosen
+  // target reads the bytes; deleting the staged temp file then hands the target a 0-byte file.
+  const shareBlob = toDirectBlob(payload, mimeType);
+  const shareResult = await tryShareFileViaWebShare(filename, shareBlob, mimeType);
+
+  if (shareResult.status === 'shared') {
+    return 'shared';
+  }
+  if (shareResult.status === 'cancelled') {
+    return 'cancelled';
+  }
+  if (shareResult.status === 'error') {
+    const msg =
+      shareResult.error instanceof Error && shareResult.error.message
+        ? shareResult.error.message
+        : 'Web Share request failed.';
+    emitDiagnostic({
+      level: 'warn',
+      category: 'storage',
+      message: `Web Share failed for "${filename}": ${msg}`,
+      error: shareResult.error,
+    });
+    if (iosPwa) {
+      throw new Error(
+        `Could not share "${filename}" from the iOS Home Screen app. Open this page in Safari and try again.`
+      );
+    }
+  } else if (iosPwa) {
+    throw new Error(
+      `This iOS Home Screen app context cannot share "${filename}" directly. Open this page in Safari to download or share.`
+    );
+  }
+
+  const fallbackReason = classifyShareDownloadFallback(shareBlob, shareResult);
+  await triggerBlobDownloadWithOpfsScratchpad(filename, payload, mimeType);
+  params.onFallbackDownload?.(fallbackReason);
+  return 'downloaded';
+}
+
+/** Shares a text file when possible, otherwise downloads it. */
+export async function shareTextFileOrDownload(params: {
+  filename: string;
+  content: string;
+  mimeType: string;
+  title: string;
+  text?: string;
+  onFallbackDownload?: (reason: ShareDownloadFallbackReason) => void;
+}): Promise<FileShareOutcome> {
+  return sharePayloadOrDownload({
+    filename: params.filename,
+    payload: params.content,
+    mimeType: params.mimeType,
+    title: params.title,
+    text: params.text,
+    onFallbackDownload: params.onFallbackDownload,
+  });
+}
+
+/** Downloads bytes as a file. */
+export async function downloadBinaryFile(
+  filename: string,
+  bytes: Uint8Array,
+  mimeType: string = 'application/octet-stream'
+): Promise<void> {
+  await triggerBlobDownloadWithOpfsScratchpad(filename, bytes, mimeType);
+}
+
+/** Shares bytes when possible, otherwise downloads them. */
+export async function shareBinaryFileOrDownload(params: {
+  filename: string;
+  bytes: Uint8Array;
+  mimeType: string;
+  title: string;
+  text?: string;
+  onFallbackDownload?: (reason: ShareDownloadFallbackReason) => void;
+}): Promise<FileShareOutcome> {
+  return sharePayloadOrDownload({
+    filename: params.filename,
+    payload: params.bytes,
+    mimeType: params.mimeType,
+    title: params.title,
+    text: params.text,
+    onFallbackDownload: params.onFallbackDownload,
+  });
+}
+
+/** Copies text, falling back to a hidden textarea on old browsers. */
+export async function copyTextWithFallback(
+  text: string
+): Promise<'clipboard' | 'execCommand' | 'unsupported'> {
+  if (
+    typeof navigator !== 'undefined' &&
+    navigator.clipboard &&
+    typeof navigator.clipboard.writeText === 'function'
+  ) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return 'clipboard';
+    } catch {
+      // Clipboard permission denied or unavailable: the textarea copy below is the documented legacy path
+    }
+  }
+
+  // Legacy fallback kept for browsers without the async Clipboard API (or a denied permission).
+  // There is no current non-deprecated synchronous replacement for this path yet.
+  if (typeof document !== 'undefined' && typeof document.execCommand === 'function') {
+    try {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.setAttribute('readonly', '');
+      textarea.style.position = 'fixed';
+      textarea.style.left = '-9999px';
+      textarea.style.top = '0';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.focus();
+      textarea.select();
+      const copied = document.execCommand('copy');
+      document.body.removeChild(textarea);
+      if (copied) {
+        return 'execCommand';
+      }
+    } catch {
+      // Ignore execCommand rejection
+    }
+  }
+
+  return 'unsupported';
+}
+
+/**
+ * Whether this host can hand an `.HTM` document to the OS share sheet. A native wrapper always can
+ * (its bridge owns the share step); a browser needs `navigator.share`, `navigator.canShare` and
+ * `File`. A false or throwing `canShare()` probe does not block the attempt — Android Chrome
+ * answers false for `.htm` files yet opens its share sheet when `navigator.share()` runs
+ * (SHARE-ANDROID-1).
+ */
+export function canShareHtmlDocument(filename: string, isNativeWrapper: boolean): boolean {
+  if (isNativeWrapper) {
+    return true;
+  }
+  if (typeof navigator === 'undefined' || typeof navigator.share !== 'function') return false;
+  if (typeof navigator.canShare !== 'function') return false;
+  if (typeof File === 'undefined') return false;
+  return filename.trim().length > 0;
+}
