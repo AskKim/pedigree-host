@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-alpha.3 (2026-12-29)
+
+- Include missing `src/domain/customSpeciesFields.ts` referenced by `models/herdRecords.ts` and `models/settingsAndSpecies.ts`.
+
 ## 0.1.0-alpha.2 (2026-12-29)
 
 - Added clean subpath exports (`./domain/*`, `./components/*`, `./utils/*`).

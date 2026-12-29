@@ -28,9 +28,9 @@ export interface HostPackageManifest {
 
 export const HOST_MANIFEST: HostPackageManifest = Object.freeze({
   packageName: '@askkim/pedigree-host',
-  version: '0.1.0-alpha.2',
+  version: '0.1.0-alpha.3',
   sharedContracts: SHARED_HOST_EXPORTS,
-  sourceFileCount: 61,
+  sourceFileCount: 62,
   sourceFiles: Object.freeze([
   "src/components/DialogShell.tsx",
   "src/domain/alerts.ts",
@@ -41,6 +41,7 @@ export const HOST_MANIFEST: HostPackageManifest = Object.freeze({
   "src/domain/animalConflicts/workspaceAnalysisImport.ts",
   "src/domain/calendarImportSettings.ts",
   "src/domain/carrierGenetics.ts",
+  "src/domain/customSpeciesFields.ts",
   "src/domain/carrierGenetics/carrierDisclosures.ts",
   "src/domain/carrierGenetics/coatClearances.ts",
   "src/domain/carrierGenetics/herdFilter.ts",
