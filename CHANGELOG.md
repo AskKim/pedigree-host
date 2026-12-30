@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-alpha.8
+
+- Added `dataHealthCheck` (non-destructive workspace database health analyzer and auto-repair engine, 6 files under `src/host/src/domain/`).
+
 ## 0.1.0-alpha.4 (2026-12-29)
 
 - Bundle `src/domain/printPageBox.ts` and `src/domain/speciesMemo.ts` for Stage 2 plugin cutovers.
