@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-alpha.9
+
+- Decoupled `dataHealthCheck/repair.ts` from plugin-owned normalizers (`journal`, `judgeNotebook`, `mileageTaxLog`) via optional `HealthRepairNormalizers` parameter so `@askkim/pedigree-host` is self-contained.
+
 ## 0.1.0-alpha.8
 
 - Added `dataHealthCheck` (non-destructive workspace database health analyzer and auto-repair engine, 6 files under `src/host/src/domain/`).

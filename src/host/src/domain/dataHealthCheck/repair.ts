@@ -8,13 +8,6 @@
  * Applies record normalizers to a snapshot and returns a `HealthRepairResult`.
  */
 
-import { normalizeJournalEntry } from '../journal';
-import {
-  normalizeJudgeAssignment,
-  normalizeJudgeClubContact,
-  normalizeJudgeExpense,
-} from '../judgeNotebook';
-import { normalizeMileageLog } from '../mileageTaxLog';
 import {
   Animal,
   AnimalPhoto,
@@ -49,7 +42,19 @@ import {
 } from './shared';
 import { analyzeWorkspaceDataHealth, appendRepairNote } from './report';
 
-export function repairWorkspaceDataHealth(snapshot: WorkspaceSnapshot): HealthRepairResult {
+/** Optional plugin-provided record normalizers injected by the host app. */
+export interface HealthRepairNormalizers {
+  readonly normalizeMileageLog?: (entry: MileageLog) => MileageLog | null;
+  readonly normalizeJournalEntry?: (entry: JournalEntry) => JournalEntry | null;
+  readonly normalizeJudgeClubContact?: (entry: JudgeClubContact) => JudgeClubContact | null;
+  readonly normalizeJudgeAssignment?: (entry: JudgeAssignment) => JudgeAssignment | null;
+  readonly normalizeJudgeExpense?: (entry: JudgeExpense) => JudgeExpense | null;
+}
+
+export function repairWorkspaceDataHealth(
+  snapshot: WorkspaceSnapshot,
+  normalizers?: HealthRepairNormalizers
+): HealthRepairResult {
   const reportBefore = analyzeWorkspaceDataHealth(snapshot);
   const ts = nowIsoUtc();
   const repairsApplied: string[] = [];
@@ -398,31 +403,35 @@ export function repairWorkspaceDataHealth(snapshot: WorkspaceSnapshot): HealthRe
   const workingMileageLogs: MileageLog[] = (
     Array.isArray(snapshot.mileageLogs) ? snapshot.mileageLogs : []
   )
-    .map((ml) => normalizeMileageLog(ml))
+    .map((ml) => (normalizers?.normalizeMileageLog ? normalizers.normalizeMileageLog(ml) : ml))
     .filter((ml): ml is MileageLog => Boolean(ml));
 
   const workingJournalEntries: JournalEntry[] = (
     Array.isArray(snapshot.journalEntries) ? snapshot.journalEntries : []
   )
-    .map((je) => normalizeJournalEntry(je))
+    .map((je) => (normalizers?.normalizeJournalEntry ? normalizers.normalizeJournalEntry(je) : je))
     .filter((je): je is JournalEntry => Boolean(je));
 
   const workingJudgeClubs: JudgeClubContact[] = (
     Array.isArray(snapshot.judgeClubs) ? snapshot.judgeClubs : []
   )
-    .map((jc) => normalizeJudgeClubContact(jc))
+    .map((jc) =>
+      normalizers?.normalizeJudgeClubContact ? normalizers.normalizeJudgeClubContact(jc) : jc
+    )
     .filter((jc): jc is JudgeClubContact => Boolean(jc));
 
   const workingJudgeAssignments: JudgeAssignment[] = (
     Array.isArray(snapshot.judgeAssignments) ? snapshot.judgeAssignments : []
   )
-    .map((ja) => normalizeJudgeAssignment(ja))
+    .map((ja) =>
+      normalizers?.normalizeJudgeAssignment ? normalizers.normalizeJudgeAssignment(ja) : ja
+    )
     .filter((ja): ja is JudgeAssignment => Boolean(ja));
 
   const workingJudgeExpenses: JudgeExpense[] = (
     Array.isArray(snapshot.judgeExpenses) ? snapshot.judgeExpenses : []
   )
-    .map((jx) => normalizeJudgeExpense(jx))
+    .map((jx) => (normalizers?.normalizeJudgeExpense ? normalizers.normalizeJudgeExpense(jx) : jx))
     .filter((jx): jx is JudgeExpense => Boolean(jx));
 
   const nextSnapshot: WorkspaceSnapshot = {

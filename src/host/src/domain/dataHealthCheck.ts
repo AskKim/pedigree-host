@@ -10,4 +10,4 @@
 
 export type { HealthReport, HealthRepairResult } from './dataHealthCheck/shared';
 export { analyzeWorkspaceDataHealth } from './dataHealthCheck/report';
-export { repairWorkspaceDataHealth } from './dataHealthCheck/repair';
+export { repairWorkspaceDataHealth, type HealthRepairNormalizers } from './dataHealthCheck/repair';
