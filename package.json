@@ -1,8 +1,8 @@
 {
   "name": "@askkim/pedigree-host",
-  "version": "0.1.0-alpha.10",
+  "version": "0.1.0-alpha.11",
   "private": false,
-  "description": "Shared host domain models, sanitization, alerts, genetics helpers, DialogShell, and web file actions for @askkim/* pedigree plugins.",
+  "description": "Shared host domain models, sanitization, alerts, genetics helpers, DialogShell, PedigreeHostUiProvider, and web file actions for @askkim/* pedigree plugins.",
   "license": "AGPL-3.0-or-later",
   "repository": {
     "type": "git",
@@ -24,6 +24,10 @@
     "./manifest": {
       "types": "./dist/hostManifest.d.ts",
       "import": "./dist/hostManifest.js"
+    },
+    "./ui": {
+      "types": "./src/PedigreeHostUiContext.tsx",
+      "import": "./src/PedigreeHostUiContext.tsx"
     },
     "./domain/*": "./src/host/src/domain/*",
     "./components/*": "./src/host/src/components/*",
