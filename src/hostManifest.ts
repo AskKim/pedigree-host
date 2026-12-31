@@ -28,7 +28,7 @@ export interface HostPackageManifest {
 
 export const HOST_MANIFEST: HostPackageManifest = Object.freeze({
   packageName: '@askkim/pedigree-host',
-  version: '0.1.0-alpha.11',
+  version: '0.1.0-alpha.12',
   sharedContracts: SHARED_HOST_EXPORTS,
   sourceFileCount: 70,
   sourceFiles: Object.freeze([

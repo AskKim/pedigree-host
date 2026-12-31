@@ -32,8 +32,8 @@ import {
   WaitlistEntry,
   WoolHarvest,
   YouthProjectBook,
-} from '../models';
-import { buildSpeciesHerdMap, wouldCreateCycle } from '../pedigreeCalculator';
+} from '@askkim/pedigree-host/domain/models';
+import { buildSpeciesHerdMap, wouldCreateCycle } from '@askkim/pedigree-host/domain/pedigreeCalculator';
 import {
   HealthRepairResult,
   isPlainObject,

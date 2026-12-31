@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-alpha.12
+
+- Rewrote `dataHealthCheck/*` internal imports (`models`, `animalConflicts`, `pedigreeCalculator`) to `@askkim/pedigree-host/domain/*` so downstream bundlers deduplicate against the host's single domain chunks.
+
 ## 0.1.0-alpha.9
 
 - Decoupled `dataHealthCheck/repair.ts` from plugin-owned normalizers (`journal`, `judgeNotebook`, `mileageTaxLog`) via optional `HealthRepairNormalizers` parameter so `@askkim/pedigree-host` is self-contained.

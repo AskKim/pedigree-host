@@ -20,7 +20,7 @@
  * - Ensures every animal with photos has exactly one `isPrimary` photo.
  */
 
-import { WorkspaceSnapshot } from '../models';
+import { WorkspaceSnapshot } from '@askkim/pedigree-host/domain/models';
 
 type HealthIssueSeverity = 'warn' | 'error';
 

@@ -8,14 +8,14 @@
  * Collects animal structure and conflict issues for the health report.
  */
 
-import { analyzeWorkspaceAnimalConflicts } from '../animalConflicts';
+import { analyzeWorkspaceAnimalConflicts } from '@askkim/pedigree-host/domain/animalConflicts';
 import {
   Animal,
   SpeciesProfile,
   WorkspaceSnapshot,
   isSameSpecies,
-} from '../models';
-import { buildSpeciesHerdMap, wouldCreateCycle } from '../pedigreeCalculator';
+} from '@askkim/pedigree-host/domain/models';
+import { buildSpeciesHerdMap, wouldCreateCycle } from '@askkim/pedigree-host/domain/pedigreeCalculator';
 import {
   HealthIssue,
   safeStr,

@@ -13,7 +13,7 @@ import {
   SpeciesProfile,
   WorkspaceSnapshot,
   nowIsoUtc,
-} from '../models';
+} from '@askkim/pedigree-host/domain/models';
 import {
   HealthIssue,
   HealthReport,

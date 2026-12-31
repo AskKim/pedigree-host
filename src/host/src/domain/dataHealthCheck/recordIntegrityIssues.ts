@@ -13,7 +13,7 @@ import {
   AnimalPhoto,
   WorkspaceSnapshot,
   isAnimalArchived,
-} from '../models';
+} from '@askkim/pedigree-host/domain/models';
 import {
   HealthIssue,
   isPlainObject,
