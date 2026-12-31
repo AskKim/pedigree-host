@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-alpha.13
+
+- Added clean named subpath exports: `./dataHealthCheck`, `./ownershipAttribution`, and `./speciesMemo`.
+
 ## 0.1.0-alpha.12
 
 - Rewrote `dataHealthCheck/*` internal imports (`models`, `animalConflicts`, `pedigreeCalculator`) to `@askkim/pedigree-host/domain/*` so downstream bundlers deduplicate against the host's single domain chunks.

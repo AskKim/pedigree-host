@@ -1,6 +1,6 @@
 {
   "name": "@askkim/pedigree-host",
-  "version": "0.1.0-alpha.12",
+  "version": "0.1.0-alpha.13",
   "private": false,
   "description": "Shared host domain models, sanitization, alerts, genetics helpers, DialogShell, PedigreeHostUiProvider, and web file actions for @askkim/* pedigree plugins.",
   "license": "AGPL-3.0-or-later",
@@ -32,7 +32,19 @@
     "./domain/*": "./src/host/src/domain/*",
     "./components/*": "./src/host/src/components/*",
     "./utils/*": "./src/host/src/utils/*",
-    "./source/*": "./src/host/*"
+    "./source/*": "./src/host/*",
+    "./dataHealthCheck": {
+      "types": "./src/host/src/domain/dataHealthCheck.ts",
+      "import": "./src/host/src/domain/dataHealthCheck.ts"
+    },
+    "./ownershipAttribution": {
+      "types": "./src/host/src/domain/ownershipAttribution.ts",
+      "import": "./src/host/src/domain/ownershipAttribution.ts"
+    },
+    "./speciesMemo": {
+      "types": "./src/host/src/domain/speciesMemo.ts",
+      "import": "./src/host/src/domain/speciesMemo.ts"
+    }
   },
   "files": [
     "dist",
